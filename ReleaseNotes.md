@@ -8,7 +8,12 @@
 - `namespace::name` is read as a node without a version, rather than one called `namespace`.
 - Major version `1` is no longer confused with `10` when choosing the release version.
 - The default release comment uses the node name rather than a file path.
+#### Publish unlocked nodes (https://github.com/j0nc0x/node_manager/issues/39)
+- Publishing an unlocked node offers to save and lock it, rather than stopping with only a log entry. The name and version are checked first.
+- A message is shown when a node can't be saved, isn't a digital asset, or wasn't released.
 ### Bugfixes
+#### Pyblish "Auto-fix" lost unsaved changes (https://github.com/j0nc0x/node_manager/issues/39)
+- The action for an unlocked node is now "Save and lock". It saves the changes, where before it reset the node to its last saved definition.
 #### Error when backing up definition on publish / discard (https://github.com/j0nc0x/node_manager/issues/33)
 - Backups include the date and time in their name, and never replace an earlier backup.
 - Nothing is discarded unless it could be backed up first.

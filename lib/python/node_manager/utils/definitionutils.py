@@ -88,6 +88,30 @@ def backup_file(path, backup_dir=None):
     return backup_path
 
 
+def save_definition(node):
+    """Save the contents of an unlocked node to its definition, and lock the node.
+
+    The node is only locked once the save has worked, as locking it resets its contents
+    to match the definition.
+
+    Args:
+        node(hou.Node): The node to save.
+
+    Raises:
+        OSError: The definition file is read-only.
+        hou.Error: Houdini couldn't save the definition.
+    """
+    definition = node.type().definition()
+    path = definition.libraryFilePath()
+    # Houdini doesn't document what happens here, so never rely on it raising an error
+    if not embedded_definition(definition) and not os.access(path, os.W_OK):
+        raise PermissionError("{path} is read-only.".format(path=path))
+
+    definition.updateFromNode(node)
+    node.matchCurrentDefinition()
+    logger.debug("Saved {node} to {path}".format(node=node.path(), path=path))
+
+
 def remove_definition_file(path):
     """Uninstall a definition file from the current Houdini session and delete it.
 

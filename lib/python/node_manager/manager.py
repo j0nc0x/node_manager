@@ -528,7 +528,13 @@ class NodeManager(object):
                     "HDA release successful!", title="Node Manager: Publish HDA"
                 )
         else:
-            logger.warning("HDA release failed.")
+            utils.display_message(
+                "Nothing was released. This can happen when the node hasn't changed "
+                "since it was last released, and the log may have more details.\n"
+                "The edited file is still at {path}.".format(path=edited_path),
+                severity=hou.severityType.Warning,
+                title="Node Manager: Publish HDA",
+            )
 
     def _remove_edited_file(self, path):
         """

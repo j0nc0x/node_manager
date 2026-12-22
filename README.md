@@ -94,7 +94,7 @@ Load plugins allow us to customise the way that a Node Manager Repo loads it's d
 #### Validate Plugins
 Validation plugins allow customisation of how a definition is validated during the release.
 
-- `DefaultValidate`: A very simple non-UI based validation covering only very basic criteria (ie. are we trying to release a HDA and is it from a node where the changes are saved).
+- `DefaultValidate`: A very simple non-UI based validation covering only very basic criteria (ie. are we trying to release a HDA, and can its name be released). If the node is unlocked it offers to save and lock it first.
 - `PyblishValidate`: An itegration with Pyblish allowing that to be used for validation purposes. Some basic Pyblish validation plugins are included, and these can easily be added to and extended.
 
 #### Release Plugins

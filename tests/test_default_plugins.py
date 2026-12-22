@@ -1,6 +1,7 @@
 import os
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
+import hou
 import pytest
 
 from node_manager.utils import pluginutils
@@ -111,32 +112,93 @@ def test_edit_invalid_name(manager, make_definition, make_node, tmp_path):
     assert os.listdir(manager.context["manager_edit_dir"]) == []
 
 
-@pytest.mark.parametrize(
-    "digital_asset, unlocked, published",
-    [(False, False, False), (True, True, False), (True, False, True)],
-)
-def test_validate(manager, digital_asset, unlocked, published):
-    node = MagicMock()
-    node.isEditable.return_value = unlocked
-    plugin = pluginutils.get_validate_plugin(None)
-    with patch(
-        "node_manager.utils.nodeutils.is_digital_asset", return_value=digital_asset
-    ), patch.object(manager, "publish_definition") as publish:
-        plugin.validate(node)
-    assert publish.called is published
+@pytest.fixture
+def validate(manager):
+    """Run the default validation, returning the messages shown and if it published."""
+
+    def run(node, choice=None):
+        with patch(
+            "node_manager.utils.display_message", return_value=choice
+        ) as message, patch.object(manager, "publish_definition") as publish:
+            pluginutils.get_validate_plugin(None).validate(node)
+        return message.call_args_list, publish.called
+
+    return run
+
+
+@pytest.fixture
+def editing(make_definition, make_node, tmp_path):
+    """An unlocked node that uses a working copy."""
+    node = make_node(make_definition("test::node::1.2", tmp_path / "editing.hda"))
+    node.isEditable.return_value = True
+    return node
+
+
+def test_validate_locked_node(validate, editing):
+    editing.isEditable.return_value = False
+    assert validate(editing) == ([], True)
+    editing.type().definition().updateFromNode.assert_not_called()
+
+
+def test_validate_not_a_digital_asset(validate, make_node):
+    messages, published = validate(make_node(None))
+    assert "isn't a digital asset" in messages[0][0][0]
+    assert not published
+
+
+def test_validate_saves_an_unlocked_node(validate, editing):
+    # Locking the node before it is saved would lose the changes
+    order = MagicMock()
+    order.attach_mock(editing.type().definition().updateFromNode, "save")
+    order.attach_mock(editing.matchCurrentDefinition, "lock")
+    messages, published = validate(editing, choice=0)
+    assert len(messages) == 1 and "unlocked" in messages[0][0][0]
+    assert order.mock_calls == [call.save(editing), call.lock()]
+    assert published
+
+
+@pytest.mark.parametrize("choice", [1, None])
+def test_validate_cancelled_or_without_a_ui(validate, editing, choice):
+    _, published = validate(editing, choice=choice)
+    editing.type().definition().updateFromNode.assert_not_called()
+    editing.matchCurrentDefinition.assert_not_called()
+    assert not published
+
+
+def test_validate_checks_the_name_before_saving(validate, make_definition, make_node, tmp_path):
+    node = make_node(make_definition("test::node", tmp_path / "editing.hda"))
+    node.isEditable.return_value = True
+    messages, published = validate(node, choice=0)
+    assert len(messages) == 1 and "doesn't have a version" in messages[0][0][0]
+    node.type().definition().updateFromNode.assert_not_called()
+    assert not published
+
+
+def test_validate_stops_when_the_save_fails(validate, editing):
+    editing.type().definition().updateFromNode.side_effect = hou.OperationFailed("Oh no")
+    messages, published = validate(editing, choice=0)
+    assert "couldn't be saved" in messages[1][0][0]
+    editing.matchCurrentDefinition.assert_not_called()
+    assert not published
+
+
+def test_validate_stops_when_the_file_is_read_only(validate, editing):
+    with patch("os.access", return_value=False):
+        messages, published = validate(editing, choice=0)
+    assert "read-only" in messages[1][0][0]
+    editing.type().definition().updateFromNode.assert_not_called()
+    editing.matchCurrentDefinition.assert_not_called()
+    assert not published
 
 
 @pytest.mark.xfail(
     strict=True, reason="validate never returns True, see issue #44", raises=AssertionError
 )
-def test_validate_reports_success(manager):
-    node = MagicMock()
-    node.isEditable.return_value = False
+def test_validate_reports_success(manager, editing):
+    editing.isEditable.return_value = False
     plugin = pluginutils.get_validate_plugin(None)
-    with patch(
-        "node_manager.utils.nodeutils.is_digital_asset", return_value=True
-    ), patch.object(manager, "publish_definition"):
-        assert plugin.validate(node) is True
+    with patch.object(manager, "publish_definition"):
+        assert plugin.validate(editing) is True
 
 
 def test_release(manager, make_definition, make_node, repo_dir, tmp_path):

@@ -20,6 +20,10 @@ A node type whose name has no node version, such as `ns::box`. It ranks below ev
 The definition file an artist is changing, before it is released.
 _Avoid_: Editable node, edit definition
 
+**Unlocked node**:
+A node in the scene whose contents can be changed separately from its definition. It may hold changes that haven't been saved to its working copy, and has to be saved and locked before it can be published.
+_Avoid_: Unsaved node, editable node
+
 **Backup**:
 A dated copy of a working copy that was discarded or published, or of a release that was replaced. Backups are never overwritten.
 
