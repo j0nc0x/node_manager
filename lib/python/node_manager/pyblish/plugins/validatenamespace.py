@@ -6,7 +6,7 @@ import pyblish.api
 
 from node_manager import config
 from node_manager import utils
-from node_manager.utils import nodetypeutils
+from node_manager.nodetypename import NodeTypeName
 
 
 class ValidateNamespace(pyblish.api.InstancePlugin):
@@ -29,7 +29,9 @@ class ValidateNamespace(pyblish.api.InstancePlugin):
         assert node, "No publish node found."
 
         node_type_name = node.type().name()
-        namespace = nodetypeutils.node_type_namespace(node_type_name)
+        namespace = NodeTypeName.parse(
+            node_type_name, node.type().category().name()
+        ).namespace
         self.log.info(
             "Checking namespace for {node}: {namespace}".format(
                 node=node_type_name,

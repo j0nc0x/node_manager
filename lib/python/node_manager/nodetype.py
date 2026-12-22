@@ -5,8 +5,8 @@
 import logging
 
 from node_manager import nodetypeversion
+from node_manager.nodetypename import NodeTypeName, version_rank
 from node_manager.utils import definitionutils
-from node_manager.utils import nodetypeutils
 
 
 logger = logging.getLogger(__name__)
@@ -64,7 +64,8 @@ class NodeType(object):
         Add a new NodeType version to the manager.
 
         Args:
-            version(str): The version to add the definition under.
+            version(str): The version to add the definition under, or None if the node is
+                unversioned.
             definition(hou.HDADefinition): The definition to add.
             hidden(bool, optional): Should the definition be hidden?
         """
@@ -82,9 +83,6 @@ class NodeType(object):
             hidden=hidden,
         )
 
-        if version is None:
-            version = "no version"
-
         if self.versions.get(version):
             self.versions[version].append(node_type_version)
         else:
@@ -101,10 +99,7 @@ class NodeType(object):
             RuntimeError: The version couldn't be removed.
         """
         path = definition.libraryFilePath()
-        current_name = definition.nodeTypeName()
-        version = nodetypeutils.node_type_version(current_name)
-        if not version:
-            version = "no version"
+        version = NodeTypeName.from_definition(definition).version
 
         # Get a list of nodetype definitions for the given version
         version_definitions = self.get_version(version)
@@ -175,3 +170,27 @@ class NodeType(object):
             (dict): A dictionary of all of the versions of the node type.
         """
         return self.versions
+
+    def released_versions(self):
+        """
+        Get the versions of the node type that have a definition.
+
+        Returns:
+            (list): The versions, which includes None if there is an unversioned node.
+        """
+        return [version for version, definitions in self.versions.items() if definitions]
+
+    def is_latest(self, version):
+        """
+        Check that the node type doesn't have a later version than the one given.
+
+        Args:
+            version(str): The version to check, or None for an unversioned node.
+
+        Returns:
+            (bool): Is this the latest version?
+        """
+        return all(
+            version_rank(version) >= version_rank(released)
+            for released in self.released_versions()
+        )

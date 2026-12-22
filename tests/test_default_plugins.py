@@ -71,26 +71,44 @@ def test_edit_warns_about_old_versions(
     assert bool(os.listdir(manager.context["manager_edit_dir"])) is edited
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Edit Major/Minor uses a missing function, see issue #40",
-    raises=AttributeError,
-)
 @pytest.mark.parametrize(
     "current, kwargs, expected",
     [
-        ("1.2.3", {"major": True}, "2.0.3"),
-        ("1.2.3", {"minor": True}, "1.3.3"),
-        ("1.2", {"minor": True}, "1.3"),
+        ("mine::1.2.3", {"major": True}, "mine::2.0"),
+        ("mine::1.2", {"minor": True}, "mine::1.3"),
+        ("mine", {"major": True}, "mine::1.0"),
+        ("mine", {"minor": True}, "mine::1.0"),
+        # 1.0.0 and 1.1.0 are already released
+        ("node::1.0.0", {"minor": True}, "node::1.2"),
+        ("node", {"minor": True}, "node::1.2"),
+        ("node", {"major": True}, "node::2.0"),
     ],
 )
 def test_edit_new_version(
     manager, make_definition, make_node, tmp_path, current, kwargs, expected
 ):
-    definition = make_definition("test::mine::" + current, tmp_path / "mine.hda")
+    definition = make_definition("test::" + current, tmp_path / "mine.hda")
     node = make_node(definition)
     pluginutils.get_edit_plugin(None).edit_definition(node, **kwargs)
-    node.changeNodeType.assert_called_once_with("test::mine::" + expected)
+    node.changeNodeType.assert_called_once_with("test::" + expected)
+
+
+def test_edit_released_node_without_a_version(
+    make_manager, make_definition, make_node, repo_dir
+):
+    node = make_node(make_definition("box", repo_dir / "one.hda"))
+    manager = make_manager([repo_dir])
+    pluginutils.get_edit_plugin(None).edit_definition(node)
+    edit_files = os.listdir(manager.context["manager_edit_dir"])
+    assert len(edit_files) == 1 and edit_files[0].startswith("Sop_box.")
+
+
+def test_edit_invalid_name(manager, make_definition, make_node, tmp_path):
+    node = make_node(make_definition("a::b::node::1.0", tmp_path / "mine.hda"))
+    with patch("node_manager.utils.display_message") as message:
+        pluginutils.get_edit_plugin(None).edit_definition(node)
+    message.assert_called_once()
+    assert os.listdir(manager.context["manager_edit_dir"]) == []
 
 
 @pytest.mark.parametrize(

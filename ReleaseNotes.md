@@ -1,5 +1,26 @@
 # Node Manager Release Notes
 
+## Unreleased
+### Features
+#### Handle node names and versions in one place (https://github.com/j0nc0x/node_manager/issues/40)
+- `NodeManager.edit_definition` no longer crashes when asked for a major or minor version. It uses the next unused `major.minor` version, and the first version of a node is always `1.0`. These edits aren't in the menu, where versions are still set using Houdini's digital asset controls.
+- Nodes without a version can be edited. Releasing them is now blocked unless `allow_unversioned_releases` is set in the config, including any that have already been released.
+- `namespace::name` is read as a node without a version, rather than one called `namespace`.
+- Major version `1` is no longer confused with `10` when choosing the release version.
+- The default release comment uses the node name rather than a file path.
+### Upgrading
+- `ophide` entries must be full names, with or without a version. Entries that relied on matching part of a name need updating.
+- Definitions with names that don't follow Houdini's rules (ie. `a::b::name::1.0` or `namespace::name::2a`) are skipped with a warning.
+- Nodes without a namespace or version are now released as `Sop_name.hda` instead of `Sop_name.None.hda`. Delete any existing `.None.hda` files, otherwise both will be loaded.
+- Custom plugins need to replace the following with `node_manager.nodetypename.NodeTypeName`:
+  - `utils.nodetypeutils`: `NodeTypeName.from_definition(definition)` or `NodeTypeName.parse(name, category)`.
+  - `utils.node_type_index`: `NodeTypeName.index`.
+  - `utils.expanded_hda_name`: `NodeTypeName.hda_name`.
+  - `utils.editable_hda_path_from_components`: `NodeTypeName.editable_hda_name`.
+  - `utils.release_branch_name`: `NodeTypeName.release_branch`.
+  - `NodeManager.is_latest_version`: `NodeType.is_latest`.
+  - `NodeManager.get_release_version`: `NodeTypeName.release_change` with `node_manager.releaseversion.next_release_version`.
+
 ## 0.4.0 (02/09/25)
 ### Features
 #### Allow definitions to be hidden (https://github.com/j0nc0x/node_manager/issues/32)

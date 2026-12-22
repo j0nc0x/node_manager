@@ -5,6 +5,8 @@
 import pyblish.api
 
 from node_manager import utils
+from node_manager.nodetypename import NodeTypeName
+from node_manager.utils import nodeutils
 
 
 class ValidateIsLatestVersion(pyblish.api.InstancePlugin):
@@ -26,8 +28,11 @@ class ValidateIsLatestVersion(pyblish.api.InstancePlugin):
         node = instance.data["publish_node"]
         assert node, "No publish node found."
 
-        m = utils.get_manager()
-        if not m.is_latest_version(node):
+        definition = nodeutils.definition_from_node(node.path())
+        nodetype = utils.get_manager().nodetype_from_definition(definition)
+        if nodetype and not nodetype.is_latest(
+            NodeTypeName.from_definition(definition).version
+        ):
             raise RuntimeError(
                 "{node} is not the latest version. Make sure to match the latest "
                 "version or have a higher version then the lastest version before "

@@ -6,9 +6,9 @@ import logging
 import os
 
 from node_manager import utils
+from node_manager.nodetypename import NodeTypeName
 from node_manager.utils import definitionutils
 from node_manager.utils import nodeutils
-from node_manager.utils import nodetypeutils
 
 plugin_name = "DefaultRelease"
 plugin_class = "release"
@@ -61,11 +61,10 @@ class NodeManagerPlugin(object):
         # Get the release definitionq
         definition = self.get_release_definition(current_node)
 
+        node_type_name = NodeTypeName.from_definition(definition)
         node_file_path = definition.libraryFilePath()
         if not release_comment:
-            release_comment = "Updated {name}".format(
-                name=nodetypeutils.node_type_name(node_file_path)
-            )
+            release_comment = "Updated {name}".format(name=node_type_name)
 
         logger.debug("Release comment: {comment}".format(comment=release_comment))
 
@@ -77,7 +76,7 @@ class NodeManagerPlugin(object):
         )
 
         # Expand the HDA ready for release
-        hda_name = utils.expanded_hda_name(definition)
+        hda_name = node_type_name.hda_name
         release_path = os.path.join(self.repo.context.get("repo_path"), hda_name)
         logger.debug("Using release path: {path}".format(path=release_path))
         if os.path.isfile(release_path):

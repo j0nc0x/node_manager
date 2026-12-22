@@ -5,11 +5,11 @@
 import logging
 import os
 import shutil
+import time
 
 import hou
 
-from node_manager import utils
-from node_manager.utils import nodetypeutils
+from node_manager.nodetypename import NodeTypeName
 
 
 logger = logging.getLogger(__name__)
@@ -109,19 +109,18 @@ def create_definition_copy(
         )
     )
     # Write the HDA to the edit_dir
-    editable_path = utils.editable_hda_path_from_components(
-        definition,
+    components = {"namespace": namespace, "name": name, "version": version}
+    components = {key: value for key, value in components.items() if value}
+    node_type_name = NodeTypeName.from_definition(definition).replace(**components)
+    editable_path = os.path.join(
         edit_dir,
-        namespace=namespace,
-        name=name,
+        node_type_name.editable_hda_name(int(time.time())),
     )
     logger.debug("Editable path: {path}".format(path=editable_path))
 
     # See if we are updating the NodeTypeName
-    if namespace or name or version:
-        new_name = nodetypeutils.node_type_name_from_components(
-            definition, namespace=namespace, name=name, version=version
-        )
+    if components:
+        new_name = str(node_type_name)
         logger.debug("Using new name: {new_name}".format(new_name=new_name))
     else:
         new_name = None
