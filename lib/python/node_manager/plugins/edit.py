@@ -5,11 +5,10 @@
 import logging
 import os
 
-from packaging.version import parse
-
 import hou
 
 from node_manager import utils
+from node_manager.nodetypename import NodeTypeName
 from node_manager.utils import definitionutils
 from node_manager.utils import nodeutils
 
@@ -45,12 +44,24 @@ class NodeManagerPlugin(object):
         )
         definition = nodeutils.definition_from_node(current_node.path())
 
+        try:
+            node_type_name = NodeTypeName.from_definition(definition)
+        except ValueError as error:
+            utils.display_message(
+                "This node can't be edited. {error}".format(error=error),
+                severity=hou.severityType.Warning,
+                title="Warning",
+            )
+            return
+
         dialog_message = (
             "You are about to edit a hda that is not the lastest version, do "
             "you want to continue?"
         )
 
-        if not self.manager.is_latest_version(current_node) and utils.display_message(
+        nodetype = self.manager.nodetype_from_definition(definition)
+        outdated = nodetype and not nodetype.is_latest(node_type_name.version)
+        if outdated and utils.display_message(
             dialog_message, ("Ok", "Cancel"), title="Warning"
         ):
             logger.info("Making definition editable aborted by user.")
@@ -58,32 +69,11 @@ class NodeManagerPlugin(object):
 
         new_version = None
         if major or minor:
-            logger.debug("Major or Minor version updated for editable node.")
-            current_version = utils.node_type_version(definition.nodeTypeName())
-            logger.debug("Current version is {version}".format(version=current_version))
-            current_version_components = len(current_version.split("."))
-            logger.debug(
-                "Current version has {components} components".format(
-                    components=current_version_components,
-                )
-            )
-            version = parse(current_version)
-            new_version = "{major}.{minor}".format(
-                major=version.major + major,
-                minor=0 if major else version.minor + minor,
-            )
-            logger.debug(
-                "New version will be {version}".format(
-                    version=new_version,
-                )
-            )
-            if current_version_components == 3:
-                logger.debug("Current version is major.minor.patch, adding patch.")
-                new_version = "{new_version}.{micro}".format(
-                    new_version=new_version,
-                    micro=version.micro,
-                )
-
+            existing = self.manager.released_versions(node_type_name)
+            if major:
+                new_version = node_type_name.bump_major(existing).version
+            else:
+                new_version = node_type_name.bump_minor(existing).version
             logger.debug(
                 "Editable node will be created with new version {version}".format(
                     version=new_version,

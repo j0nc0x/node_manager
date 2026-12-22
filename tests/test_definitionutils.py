@@ -57,23 +57,22 @@ def test_cleanup_embedded_definitions():
     mock_def2.destroy.assert_not_called()
     mock_def3.destroy.assert_not_called()
 
-def test_create_definition_copy():
-    mock_definition = MagicMock()
-    mock_definition.nodeTypeName.return_value = "test::node::1.0.0"
-    
-    with patch("node_manager.utils.editable_hda_path_from_components", return_value="/tmp/edit.hda"):
-        with patch("node_manager.utils.nodetypeutils.node_type_name_from_components", return_value="new::node::2.0.0"):
-            with patch("hou.hda.installFile") as mock_install:
-                result = definitionutils.create_definition_copy(mock_definition, "/tmp", namespace="new", version="2.0.0")
-                assert result == "new::node::2.0.0"
-                mock_definition.copyToHDAFile.assert_called_once_with("/tmp/edit.hda", new_name="new::node::2.0.0")
-                mock_install.assert_called_once()
+def test_create_definition_copy(houdini, make_definition, tmp_path):
+    definition = make_definition("test::node::1.0.0", tmp_path / "my.hda")
+    edit_dir = tmp_path / "edit"
+    edit_dir.mkdir()
+    with patch("time.time", return_value=1):
+        # No name change
+        assert definitionutils.create_definition_copy(definition, str(edit_dir)) is None
+        assert (edit_dir / "Sop_test_node.1.hda").exists()
 
-                # Test no name change
-                mock_definition.copyToHDAFile.reset_mock()
-                result = definitionutils.create_definition_copy(mock_definition, "/tmp")
-                assert result is None
-                mock_definition.copyToHDAFile.assert_called_once_with("/tmp/edit.hda", new_name=None)
+        result = definitionutils.create_definition_copy(
+            definition, str(edit_dir), namespace="new", version="2.0.0"
+        )
+    assert result == "new::node::2.0.0"
+    new_path = str(edit_dir / "Sop_new_node.1.hda")
+    assert houdini.installFile.call_args[0][0] == new_path
+    assert houdini.definitionsInFile(new_path)[0].nodeTypeName() == result
 
 @pytest.mark.xfail(
     strict=True, reason="An existing backup isn't handled, see issue #33", raises=shutil.Error

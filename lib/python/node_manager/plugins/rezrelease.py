@@ -17,7 +17,8 @@ from git.exc import NoSuchPathError, InvalidGitRepositoryError
 import hou
 
 from node_manager import utils
-from node_manager.utils import nodetypeutils
+from node_manager.nodetypename import NodeTypeName
+from node_manager.releaseversion import next_release_version
 from node_manager.plugins import release
 
 plugin_name = "RezRelease"
@@ -224,8 +225,12 @@ class NodeManagerPlugin(release.NodeManagerPlugin):
         package_version = self.version_from_package()
 
         # Get the release version
-        self.release_version = self.manager.get_release_version(
-            definition, package_version
+        node_type_name = NodeTypeName.from_definition(definition)
+        change = node_type_name.release_change(
+            self.manager.released_versions(node_type_name)
+        )
+        self.release_version = next_release_version(
+            package_version, change
         )
 
         # Copy the expanaded HDA into it's correct location
@@ -421,18 +426,16 @@ class NodeManagerPlugin(release.NodeManagerPlugin):
         # Get the release definitionq
         definition = self.get_release_definition(current_node)
 
-        node_file_path = definition.libraryFilePath()
+        node_type_name = NodeTypeName.from_definition(definition)
         if not release_comment:
-            release_comment = "Updated {name}".format(
-                name=nodetypeutils.node_type_name(node_file_path)
-            )
+            release_comment = "Updated {name}".format(name=node_type_name)
 
         # Define the release directory
         release_subdir = "release_{time}".format(time=int(time.time()))
         full_release_dir = os.path.join(self.release_dir(), release_subdir)
 
         # Expand the HDA ready for release
-        hda_name = utils.expanded_hda_name(definition)
+        hda_name = node_type_name.hda_name
         expand_dir = os.path.join(full_release_dir, hda_name)
 
         # expandToDirectory doesn't allow inclusion of contents - raise with SideFx, but
@@ -452,15 +455,14 @@ class NodeManagerPlugin(release.NodeManagerPlugin):
             raise RuntimeError("HDA expansion didn't complete successfully.")
 
         # Determine the other information needed to conduct a release
-        node_type_name = definition.nodeTypeName()
-        branch = utils.release_branch_name(definition)
+        branch = node_type_name.release_branch(time.gmtime())
         package = self.package_name()
         if not package:
             raise RuntimeError("No package found for definition")
         logger.debug("Using package: {package}".format(package=package))
 
         self._release_dir = full_release_dir
-        self._node_type_name = node_type_name
+        self._node_type_name = str(node_type_name)
         self.node_name = hda_name
 
         self.process_release(definition, branch, package, comment=release_comment)

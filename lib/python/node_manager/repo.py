@@ -5,12 +5,12 @@
 import json
 import logging
 import os
+import time
 
 import hou
 
 from node_manager import nodetype
-from node_manager import utils
-from node_manager.utils import nodetypeutils
+from node_manager.nodetypename import NodeTypeName
 from node_manager.utils import pluginutils
 
 
@@ -141,23 +141,32 @@ class NodeRepo(object):
         Returns:
             (None)
         """
-        current_name = definition.nodeTypeName()
-        category = definition.nodeTypeCategory().name()
-        index = utils.node_type_index(current_name, category)
-        name = nodetypeutils.node_type_name(current_name)
-        namespace = nodetypeutils.node_type_namespace(current_name)
-        version = nodetypeutils.node_type_version(current_name)
+        try:
+            node_type_name = NodeTypeName.from_definition(definition)
+        except ValueError as error:
+            logger.warning(
+                "Skipping definition from {path}: {error}".format(
+                    path=definition.libraryFilePath(), error=error
+                )
+            )
+            return
+
+        index = node_type_name.index
 
         # Add the node_type to our dictionary if it doesn't already exist
         if index not in self.node_types:
-            hda_node_type = nodetype.NodeType(self.manager, name, namespace)
+            hda_node_type = nodetype.NodeType(
+                self.manager, node_type_name.name, node_type_name.namespace
+            )
             self.node_types[index] = hda_node_type
 
-        hidden = any(n in current_name for n in self.config.get("ophide", []))
+        hidden = any(
+            node_type_name.matches(entry) for entry in self.config.get("ophide", [])
+        )
 
         # Otherwise load as normal
         self.node_types[index].add_version(
-            version,
+            node_type_name.version,
             definition,
             hidden=hidden,
         )
@@ -197,9 +206,7 @@ class NodeRepo(object):
             RuntimeError: NodeType not found.
         """
         # Remove version
-        current_name = definition.nodeTypeName()
-        category = definition.nodeTypeCategory().name()
-        index = utils.node_type_index(current_name, category)
+        index = NodeTypeName.from_definition(definition).index
         nodetype = self.manager.nodetype_from_definition(definition)
         nodetype.remove_version(definition)
 
@@ -251,19 +258,18 @@ class NodeRepo(object):
             )
         )
         # Write the HDA to the edit_dir
-        editable_path = utils.editable_hda_path_from_components(
-            definition,
+        components = {"namespace": namespace, "name": name, "version": version}
+        components = {key: value for key, value in components.items() if value}
+        node_type_name = NodeTypeName.from_definition(definition).replace(**components)
+        editable_path = os.path.join(
             self.manager.context.get("manager_edit_dir"),
-            namespace=namespace,
-            name=name,
+            node_type_name.editable_hda_name(int(time.time())),
         )
         logger.debug("Editable path: {path}".format(path=editable_path))
 
         # See if we are updating the NodeTypeName
-        if namespace or name or version:
-            new_name = nodetypeutils.node_type_name_from_components(
-                definition, namespace=namespace, name=name, version=version
-            )
+        if components:
+            new_name = str(node_type_name)
             logger.debug("Using new name: {new_name}".format(new_name=new_name))
         else:
             new_name = None

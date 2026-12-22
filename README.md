@@ -56,6 +56,14 @@ Config options currently supported:
 - `rez_package_name (str)`: The name of the rez package used by `NodeManager`.
 - `hda_exclude_path (list(str))`: A list of paths which will be ignored by `NodeManager` when identifying definitions it can work with. Note: this can also be set using the `$NODE_MANAGER_HDA_EXCLUDE_PATH` environment variable.
 - `include_all_hdas (bool)`: Should the NodeManager consider all HDAs, including those excluded because they are part of the SESI installation or are excluded via either of the previous methods.
+- `allow_unversioned_releases (bool)`: Can nodes without a version in their name (ie. `namespace::name`) be released? Defaults to `False`, where the node must first be saved with a version using Houdini's digital asset controls.
+
+### Repo Config
+Each repo can include a `config.json`, which supports the following option:
+- `ophide (list(str))`: The node types to hide. These must be full names: `namespace::name` hides every version of a node, and `namespace::name::1.0` hides only that version. Nodes without a namespace are listed by name alone.
+
+### Node Names
+Node names follow Houdini's rules: `namespace::name::version`, where the namespace and version are optional and a version contains only digits and periods. Definitions with any other name are skipped with a warning when loading.
 
 ### Environment Variables
 Some elements of the NodeManager can be configured by setting environment variables.

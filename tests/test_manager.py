@@ -7,6 +7,7 @@ import pytest
 import node_manager
 from node_manager import manager as manager_module
 from node_manager.manager import NodeManager
+from node_manager.nodetypename import NodeTypeName
 
 
 @pytest.fixture
@@ -103,39 +104,19 @@ def test_is_node_manager_node(loaded, make_definition, make_node, repo_dir, tmp_
     assert loaded.is_node_manager_node(make_node(None)) is False
 
 
-def test_is_latest_version(loaded, make_definition, make_node, repo_dir, tmp_path):
-    old = make_definition("test::node::1.0.0", repo_dir / "one.hda")
-    latest = make_definition("test::node::1.1.0", repo_dir / "two.hda")
-    unmanaged = make_definition("test::node::0.1.0", tmp_path / "elsewhere.hda")
-    assert loaded.is_latest_version(make_node(old)) is False
-    assert loaded.is_latest_version(make_node(latest)) is True
-    assert loaded.is_latest_version(make_node(unmanaged)) is True
+def test_nodetype_from_definition(loaded, make_definition, repo_dir, tmp_path):
+    managed = make_definition("test::node::1.0.0", repo_dir / "one.hda")
+    assert loaded.nodetype_from_definition(managed).name == "node"
+    unmanaged = make_definition("test::node::1.0.0", tmp_path / "elsewhere.hda")
+    assert loaded.nodetype_from_definition(unmanaged) is None
+    invalid = make_definition("a::b::node::1.0.0", repo_dir / "invalid.hda")
+    assert loaded.nodetype_from_definition(invalid) is None
 
 
-@pytest.mark.parametrize(
-    "name, expected",
-    [
-        ("test::node::1.0.0", "3.4.6"),  # Existing version
-        ("test::node::1.2.0", "3.5.0"),  # New minor version
-        ("test::node::2.0.0", "4.0.0"),  # New major version
-        ("test::other::1.0.0", "4.0.0"),  # New node type
-    ],
-)
-def test_get_release_version(loaded, make_definition, tmp_path, name, expected):
-    definition = make_definition(name, tmp_path / "editing.hda")
-    assert loaded.get_release_version(definition, "3.4.5") == expected
-
-
-@pytest.mark.xfail(
-    strict=True, reason="Major version 1 matches 10, see issue #40", raises=AssertionError
-)
-def test_get_release_version_compares_the_whole_major_version(
-    make_manager, make_definition, repo_dir, tmp_path
-):
-    make_definition("test::node::10.0.0", repo_dir / "ten.hda")
-    manager = make_manager([repo_dir])
-    definition = make_definition("test::node::1.0.0", tmp_path / "editing.hda")
-    assert manager.get_release_version(definition, "3.4.5") == "4.0.0"
+def test_released_versions(loaded):
+    name = NodeTypeName.parse("test::node", "Sop")
+    assert sorted(loaded.released_versions(name)) == ["1.0.0", "1.1.0"]
+    assert loaded.released_versions(name.replace(name="other")) == []
 
 
 def test_edit_definition(loaded, make_definition, make_node, repo_dir):
@@ -227,17 +208,45 @@ def test_publish_definition_keeps_the_edit_when_the_release_fails(
     assert path.exists()
 
 
-def test_publish_definition_cancelled(loaded, read_input):
+@pytest.mark.parametrize(
+    "name, allowed, asked",
+    [
+        ("test::node", False, False),
+        ("test::node", True, True),
+        ("a::b::node::1.0", True, False),
+    ],
+)
+def test_publish_definition_checks_the_name(
+    loaded, make_definition, make_node, read_input, config, tmp_path, name, allowed, asked
+):
+    config["allow_unversioned_releases"] = allowed
     read_input.return_value = (1, "")
+    node = make_node(make_definition(name, tmp_path / "editing.hda"))
+    with patch("node_manager.utils.display_message") as message:
+        loaded.publish_definition(node)
+    assert read_input.called is asked
+    assert message.called is not asked
+    if name == "test::node" and not allowed:
+        assert "test::node::2.0" in message.call_args[0][0]
+
+
+def test_publish_definition_cancelled(
+    loaded, make_definition, make_node, read_input, tmp_path
+):
+    read_input.return_value = (1, "")
+    node = make_node(make_definition("test::node::1.2.0", tmp_path / "editing.hda"))
     with patch("node_manager.utils.pluginutils.get_release_plugin") as get_plugin:
-        loaded.publish_definition(MagicMock())
+        loaded.publish_definition(node)
     get_plugin.assert_not_called()
 
 
-def test_publish_definition_unknown_plugin(loaded, read_input):
+def test_publish_definition_unknown_plugin(
+    loaded, make_definition, make_node, read_input, tmp_path
+):
     loaded.release_plugin = "Missing"
+    node = make_node(make_definition("test::node::1.2.0", tmp_path / "editing.hda"))
     with pytest.raises(RuntimeError, match="Release Plugin"):
-        loaded.publish_definition(MagicMock())
+        loaded.publish_definition(node)
 
 
 @pytest.mark.xfail(

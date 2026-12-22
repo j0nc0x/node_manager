@@ -82,10 +82,21 @@ def test_validate_is_hda(instance):
             ValidateIsHDA().process(instance)
 
 
-def test_validate_is_latest_version(manager, instance):
-    ValidateIsLatestVersion().process(instance)
-    manager.is_latest_version.return_value = False
-    with pytest.raises(RuntimeError, match="not the latest version"):
+def test_validate_is_latest_version(manager, instance, make_definition, tmp_path):
+    definition = make_definition("test::node::1.0.0", tmp_path / "one.hda")
+    nodetype = manager.nodetype_from_definition.return_value
+    with patch(
+        "node_manager.utils.nodeutils.definition_from_node", return_value=definition
+    ):
+        ValidateIsLatestVersion().process(instance)
+        nodetype.is_latest.assert_called_once_with("1.0.0")
+
+        nodetype.is_latest.return_value = False
+        with pytest.raises(RuntimeError, match="not the latest version"):
+            ValidateIsLatestVersion().process(instance)
+
+        # Not part of a repo
+        manager.nodetype_from_definition.return_value = None
         ValidateIsLatestVersion().process(instance)
 
 

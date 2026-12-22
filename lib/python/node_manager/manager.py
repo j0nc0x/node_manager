@@ -7,18 +7,16 @@ import logging
 import os
 import time
 
-from packaging.version import parse
-
 from tempfile import mkdtemp
 
 import hou
 
 from node_manager import config
 from node_manager import utils
+from node_manager.nodetypename import NodeTypeName
 from node_manager.utils import (
     callbackutils,
     definitionutils,
-    nodetypeutils,
     nodeutils,
     pluginutils,
 )
@@ -226,8 +224,7 @@ class NodeManager(object):
         """
         nodetype = self.nodetype_from_definition(definition)
         if nodetype:
-            current_name = definition.nodeTypeName()
-            version = nodetypeutils.node_type_version(current_name)
+            version = NodeTypeName.from_definition(definition).version
             return nodetype.versions.get(version)
 
         return None
@@ -257,9 +254,11 @@ class NodeManager(object):
         )
 
         if repo:
-            current_name = definition.nodeTypeName()
-            category = definition.nodeTypeCategory().name()
-            index = utils.node_type_index(current_name, category)
+            try:
+                index = NodeTypeName.from_definition(definition).index
+            except ValueError as error:
+                logger.warning(error)
+                return None
             return repo.node_types.get(index)
 
         logger.debug(
@@ -333,108 +332,23 @@ class NodeManager(object):
 
         raise RuntimeError("No repos found.")
 
-    def is_latest_version(self, current_node):
+    def released_versions(self, node_type_name):
         """
-        Check if current node is the latest version.
+        Get the versions of a node type that have been released.
 
         Args:
-            current_node(hou.Node): The node to check the version for.
+            node_type_name(node_manager.nodetypename.NodeTypeName): The name of the node
+                type. Its version is ignored.
 
         Returns:
-            (bool): Is the definition at the latest version.
+            (list): The versions, which includes None if there is an unversioned node.
         """
-        definition = nodeutils.definition_from_node(current_node.path())
-
-        # get all versions
-        nodetype = self.nodetype_from_definition(definition)
-
-        # If nodetype exists check that it is the latest version
-        if nodetype:
-            versions = [parse(version) for version in nodetype.all_versions().keys()]
-            versions_sorted = sorted(versions, reverse=True)
-            latest_version = versions_sorted[0]
-
-            # get current version
-            nodeTypeName = definition.nodeTypeName()
-            current_version = parse(nodetypeutils.node_type_version(nodeTypeName))
-
-            # compare versions
-            if current_version < latest_version:
-                return False
-
-        return True
-
-    def get_release_version(self, definition, package_version):
-        """
-        Get the release version for the given definition.
-
-        Args:
-            definition(hou.HDADefinition): The definition to get the release
-                version for.
-            package_version(str): The package version to use as a base.
-
-        Returns:
-            str: The release version.
-
-        Raises:
-            RuntimeError: Invalid version increment.
-        """
-        major = False
-        minor = False
-        patch = False
-
-        release_repo = self.get_release_repo()
-        current_name = definition.nodeTypeName()
-        category = definition.nodeTypeCategory().name()
-        index = utils.node_type_index(current_name, category)
-        current_version = nodetypeutils.node_type_version(current_name)
-        nodetype = release_repo.node_types.get(index)
-        if nodetype:
-            version = nodetype.versions.get(current_version)
-            if version:
-                patch = True
-                logger.debug("Version exists - patch release.")
-            else:
-                same_major_version = [
-                    version
-                    for version in nodetype.versions
-                    if version.startswith(current_version.split(".")[0])
-                ]
-                if same_major_version:
-                    minor = True
-                    logger.debug("Same major version - minor release.")
-                else:
-                    major = True
-                    logger.debug("Different major version - major release.")
-        else:
-            logger.debug("New node type - major release.")
-            major = True
-
-        if major + minor + patch != 1:
-            raise RuntimeError("Invalid version increment.")
-
-        release_version = None
-        parsed_version = parse(package_version)
-        if patch:
-            release_version = "{major}.{minor}.{patch}".format(
-                major=parsed_version.major,
-                minor=parsed_version.minor,
-                patch=parsed_version.micro + 1,
-            )
-        elif minor:
-            release_version = "{major}.{minor}.{patch}".format(
-                major=parsed_version.major,
-                minor=parsed_version.minor + 1,
-                patch=0,
-            )
-        elif major:
-            release_version = "{major}.{minor}.{patch}".format(
-                major=parsed_version.major + 1,
-                minor=0,
-                patch=0,
-            )
-
-        return release_version
+        versions = []
+        for repo in self.node_repos.values():
+            nodetype = repo.node_types.get(node_type_name.index)
+            if nodetype:
+                versions.extend(nodetype.released_versions())
+        return versions
 
     def edit_definition(self, current_node, major=False, minor=False):
         """Make a definition editable.
@@ -508,8 +422,56 @@ class NodeManager(object):
             logger.warning("Node is not ready to release.")
             return
 
+    def can_release(self, definition):
+        """
+        Check that the name of the given definition allows it to be released.
+
+        The user is told about any problem.
+
+        Args:
+            definition(hou.HDADefinition): The definition to check.
+
+        Returns:
+            (bool): Can the definition be released?
+        """
+        message = None
+        try:
+            node_type_name = NodeTypeName.from_definition(definition)
+        except ValueError as error:
+            message = "This node can't be published. {error}".format(error=error)
+        else:
+            if not node_type_name.version and not self.config.get(
+                "allow_unversioned_releases", False
+            ):
+                suggested = node_type_name.bump_major(
+                    self.released_versions(node_type_name)
+                )
+                message = (
+                    "{name} can't be published because it doesn't have a version. Save "
+                    "it with one using Houdini's digital asset controls, for example as "
+                    "{suggested}.".format(name=node_type_name, suggested=suggested)
+                )
+
+        if message:
+            utils.display_message(
+                message,
+                severity=hou.severityType.Warning,
+                title="Node Manager: Publish Node",
+            )
+            return False
+        return True
+
     def publish_definition(self, current_node):
+        """
+        Publish the definition of the given node.
+
+        Args:
+            current_node(hou.Node): The node to publish the definition for.
+        """
         path = current_node.path()
+
+        if not self.can_release(nodeutils.definition_from_node(path)):
+            return
 
         result = hou.ui.readInput(
             "Please enter a release comment for this node publish:",
