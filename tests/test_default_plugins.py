@@ -1,0 +1,147 @@
+import os
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from node_manager.utils import pluginutils
+
+
+@pytest.fixture
+def manager(make_manager, make_definition, repo_dir):
+    make_definition("test::node::1.0.0", repo_dir / "one.hda")
+    make_definition("test::node::1.1.0", repo_dir / "two.hda")
+    (repo_dir / "readme.txt").write_text("Not a definition")
+    return make_manager([repo_dir])
+
+
+def test_discover_without_any_repos(manager, monkeypatch):
+    monkeypatch.delenv("NODE_MANAGER_REPOS")
+    assert pluginutils.get_discover_plugin(None).discover() == {}
+
+
+def test_load_only_finds_definition_files(manager, repo_dir):
+    files = pluginutils.get_load_plugin("DefaultLoad").load()
+    assert sorted(files) == [str(repo_dir / "one.hda"), str(repo_dir / "two.hda")]
+
+
+def test_rez_load(make_manager, make_definition, tmp_path):
+    package = tmp_path / "package"
+    hda_dir = package / "dcc" / "houdini" / "hda"
+    hda_dir.mkdir(parents=True)
+    (package / "config").mkdir()
+    (package / "config" / "config.json").write_text('{"repo_url": "url"}')
+    make_definition("test::node::1.0.0", hda_dir / "one.hda")
+
+    manager = make_manager([package], load_plugin="RezLoad")
+    repo = manager.get_release_repo()
+    assert repo.config == {"repo_url": "url"}
+    assert list(repo.node_types) == ["test::Sop/node"]
+
+
+def test_edit_copies_released_definitions(
+    manager, make_definition, make_node, repo_dir, houdini
+):
+    node = make_node(make_definition("test::node::1.1.0", repo_dir / "two.hda"))
+    pluginutils.get_edit_plugin(None).edit_definition(node)
+    edit_files = os.listdir(manager.context["manager_edit_dir"])
+    assert len(edit_files) == 1 and edit_files[0].startswith("Sop_test_node.")
+    # The released definition must be left alone
+    houdini.uninstallFile.assert_not_called()
+    node.changeNodeType.assert_not_called()
+
+
+def test_edit_in_place(manager, make_definition, make_node, tmp_path, houdini):
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    path = work_dir / "mine.hda"
+    node = make_node(make_definition("test::mine::1.0.0", path))
+    pluginutils.get_edit_plugin(None).edit_definition(node)
+    assert len(os.listdir(str(work_dir))) == 2
+    houdini.uninstallFile.assert_called_once_with(str(path))
+
+
+@pytest.mark.parametrize("choice, edited", [(0, True), (1, False)])
+def test_edit_warns_about_old_versions(
+    manager, make_definition, make_node, repo_dir, choice, edited
+):
+    node = make_node(make_definition("test::node::1.0.0", repo_dir / "one.hda"))
+    with patch("node_manager.utils.display_message", return_value=choice) as message:
+        pluginutils.get_edit_plugin(None).edit_definition(node)
+    message.assert_called_once()
+    assert bool(os.listdir(manager.context["manager_edit_dir"])) is edited
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Edit Major/Minor uses a missing function, see issue #40",
+    raises=AttributeError,
+)
+@pytest.mark.parametrize(
+    "current, kwargs, expected",
+    [
+        ("1.2.3", {"major": True}, "2.0.3"),
+        ("1.2.3", {"minor": True}, "1.3.3"),
+        ("1.2", {"minor": True}, "1.3"),
+    ],
+)
+def test_edit_new_version(
+    manager, make_definition, make_node, tmp_path, current, kwargs, expected
+):
+    definition = make_definition("test::mine::" + current, tmp_path / "mine.hda")
+    node = make_node(definition)
+    pluginutils.get_edit_plugin(None).edit_definition(node, **kwargs)
+    node.changeNodeType.assert_called_once_with("test::mine::" + expected)
+
+
+@pytest.mark.parametrize(
+    "digital_asset, unlocked, published",
+    [(False, False, False), (True, True, False), (True, False, True)],
+)
+def test_validate(manager, digital_asset, unlocked, published):
+    node = MagicMock()
+    node.isEditable.return_value = unlocked
+    plugin = pluginutils.get_validate_plugin(None)
+    with patch(
+        "node_manager.utils.nodeutils.is_digital_asset", return_value=digital_asset
+    ), patch.object(manager, "publish_definition") as publish:
+        plugin.validate(node)
+    assert publish.called is published
+
+
+@pytest.mark.xfail(
+    strict=True, reason="validate never returns True, see issue #44", raises=AssertionError
+)
+def test_validate_reports_success(manager):
+    node = MagicMock()
+    node.isEditable.return_value = False
+    plugin = pluginutils.get_validate_plugin(None)
+    with patch(
+        "node_manager.utils.nodeutils.is_digital_asset", return_value=True
+    ), patch.object(manager, "publish_definition"):
+        assert plugin.validate(node) is True
+
+
+def test_release(manager, make_definition, make_node, repo_dir, tmp_path):
+    edit_path = tmp_path / "editing.hda"
+    definition = make_definition("test::node::1.2.0", edit_path)
+    node = make_node(definition)
+
+    assert pluginutils.get_release_plugin(None).release(node) is True
+    definition.updateFromNode.assert_called_once_with(node)
+    assert (repo_dir / "Sop_test.node.1.2.0.hda").exists()
+    assert not edit_path.exists()
+    versions = manager.get_release_repo().node_types["test::Sop/node"].versions
+    assert "1.2.0" in versions
+
+
+def test_release_backs_up_the_existing_file(
+    manager, make_definition, make_node, repo_dir, tmp_path
+):
+    released_path = repo_dir / "Sop_test.node.1.2.0.hda"
+    released_path.write_text("Previous release")
+    node = make_node(make_definition("test::node::1.2.0", tmp_path / "editing.hda"))
+
+    pluginutils.get_release_plugin(None).release(node, release_comment="Comment")
+    backup_path = repo_dir / ".node_manager_backup" / "editing.hda"
+    assert backup_path.read_text() == "Previous release"
+    assert released_path.read_text() != "Previous release"

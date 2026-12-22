@@ -1,0 +1,6 @@
+# Needed to run the tests without Houdini or rez.
+coverage
+GitPython
+packaging
+pyblish-base
+pytest>=7

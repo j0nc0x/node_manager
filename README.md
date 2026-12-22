@@ -95,3 +95,15 @@ Release plugins allow customisation of the way changed node definitions can be p
 - `DefaultRelease`: Disk based release, where the node definition file is moved back to the repo it was loaded from. After completion the definition being used in the current session is switched to use the new version.
 - `GitRelease`: The node definition is expanded to disk and then pushed to source control for the repo it was loaded from. After completion the defintion used in the current session is switched to use the newly commited version.
 - `RezRelease`: The node definition is expanded and pushed to source control as with `GitRelease`. Following this the associated rez package is released, and the newly released HDA from there is updated in the current session.
+
+## Tests
+The tests run through `hython` when building with `rez-build -i` or releasing with `rez-release`. They can also be run at any time using `rez-test node_manager`.
+
+Houdini isn't required to run most of the tests. Without it a minimal stand-in for the `hou` module is used (see `tests/stubs`), and any test marked with `houdini` is skipped. This is how they run on pull requests:
+```
+python -m pip install -r tests/requirements.txt
+python -m coverage run -m pytest
+python -m coverage report
+```
+
+Known bugs are covered by tests marked with `xfail`. These start to fail once the bug is fixed, at which point the marker should be removed.
