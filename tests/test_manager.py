@@ -147,7 +147,23 @@ def test_discard_definition(loaded, make_definition, make_node, houdini, tmp_pat
     node.matchCurrentDefinition.assert_called_once_with()
     houdini.uninstallFile.assert_called_once_with(str(path))
     assert not path.exists()
-    assert (tmp_path / "backup" / "editing.hda").exists()
+    assert len(list((tmp_path / "backup").glob("editing.*.hda"))) == 1
+
+
+def test_discard_definition_stops_when_the_backup_fails(
+    loaded, make_definition, make_node, houdini, tmp_path
+):
+    path = tmp_path / "editing.hda"
+    node = make_node(make_definition("test::node::1.1.0", path))
+    with patch("shutil.copy2", side_effect=OSError("No space left")), patch(
+        "node_manager.utils.display_message"
+    ) as message:
+        loaded.discard_definition(node)
+    assert "No space left" in message.call_args[0][0]
+    assert path.exists()
+    # Unsaved changes are kept too
+    node.matchCurrentDefinition.assert_not_called()
+    houdini.uninstallFile.assert_not_called()
 
 
 def test_discard_definition_refuses_released_nodes(
@@ -192,6 +208,63 @@ def test_publish_definition(
     plugin.release.assert_called_once_with(node, release_comment=comment)
     load_all.assert_called_once_with(force=True)
     assert not path.exists()
+
+
+def test_publish_definition_only_removes_the_edited_file(
+    loaded, make_definition, make_node, read_input, repo_dir, tmp_path
+):
+    """The node uses the released definition once the default release has finished."""
+    path = tmp_path / "editing.hda"
+    released_path = repo_dir / "Sop_test.node.1.2.0.hda"
+    for _ in range(2):
+        node = make_node(make_definition("test::node::1.2.0", path))
+        released = MagicMock()
+        released.libraryFilePath.return_value = str(released_path)
+        process = loaded.get_release_repo().process_node_definition_file
+
+        def switch(processed, node=node, released=released):
+            process(processed)
+            node.type().definition.return_value = released
+
+        with patch.object(
+            loaded.get_release_repo(), "process_node_definition_file", side_effect=switch
+        ):
+            loaded.publish_definition(node)
+        assert released_path.exists()
+        assert not path.exists()
+    assert len(list((tmp_path / "backup").iterdir())) == 2
+    assert not (repo_dir / "backup").exists()
+
+
+def test_publish_definition_warns_when_the_backup_fails(
+    loaded, make_definition, make_node, read_input, houdini, tmp_path
+):
+    path = tmp_path / "editing.hda"
+    node = make_node(make_definition("test::node::1.2.0", path))
+    with patch("shutil.copy2", side_effect=OSError("No space left")), patch(
+        "node_manager.utils.display_message"
+    ) as message:
+        loaded.publish_definition(node)
+    text = message.call_args[0][0]
+    assert "release successful" in text and str(path) in text
+    assert path.exists()
+    houdini.uninstallFile.assert_called_once_with(str(path))
+
+
+def test_publish_definition_when_the_plugin_removes_the_edited_file(
+    loaded, make_definition, make_node, read_input, tmp_path
+):
+    path = tmp_path / "editing.hda"
+    node = make_node(make_definition("test::node::1.2.0", path))
+    plugin = MagicMock()
+    plugin.release.side_effect = lambda *args, **kwargs: path.unlink() or True
+    with patch(
+        "node_manager.utils.pluginutils.get_release_plugin", return_value=plugin
+    ), patch("node_manager.utils.display_message") as message:
+        loaded.publish_definition(node)
+    message.assert_called_once_with(
+        "HDA release successful!", title="Node Manager: Publish HDA"
+    )
 
 
 def test_publish_definition_keeps_the_edit_when_the_release_fails(

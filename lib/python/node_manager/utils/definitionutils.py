@@ -31,36 +31,100 @@ def embedded_definition(definition):
     return False
 
 
-def uninstall_definition(definition, backup_dir=None):
-    """Uninistall the given definition from the current Houdini session.
+def _remove_path(path):
+    """Remove the given file, or directory if the definition is expanded."""
+    if os.path.isdir(path):
+        shutil.rmtree(path)
+    else:
+        os.remove(path)
 
-    If a backup directory has been provided, also move the .hda file to backup.
+
+def backup_file(path, backup_dir=None):
+    """Copy a definition file to a backup directory.
+
+    The current time is included in the name of the backup, and an existing backup is
+    never overwritten.
+
+    Args:
+        path(str): The path to the definition file.
+        backup_dir(:obj:`str`,optional): The directory to keep the backup in. By default
+            this is a backup directory alongside the file.
+
+    Returns:
+        (str): The path to the backup.
+
+    Raises:
+        OSError: The backup couldn't be made.
+    """
+    directory, file_name = os.path.split(path)
+    backup_dir = backup_dir or os.path.join(directory, "backup")
+    os.makedirs(backup_dir, exist_ok=True)
+
+    name, extension = os.path.splitext(file_name)
+    name = "{name}.{time}".format(name=name, time=time.strftime("%Y%m%d-%H%M%S"))
+    backup_path = os.path.join(backup_dir, name + extension)
+    count = 1
+    while os.path.exists(backup_path):
+        count += 1
+        backup_path = os.path.join(
+            backup_dir,
+            "{name}-{count}{extension}".format(
+                name=name, count=count, extension=extension
+            ),
+        )
+
+    try:
+        if os.path.isdir(path):
+            shutil.copytree(path, backup_path)
+        else:
+            shutil.copy2(path, backup_path)
+    except OSError:
+        # Don't leave part of a backup behind
+        if os.path.exists(backup_path):
+            _remove_path(backup_path)
+        raise
+
+    logger.debug("{path} backed up to {backup}".format(path=path, backup=backup_path))
+    return backup_path
+
+
+def remove_definition_file(path):
+    """Uninstall a definition file from the current Houdini session and delete it.
+
+    Args:
+        path(str): The path to the definition file.
+
+    Raises:
+        OSError: The file couldn't be deleted, and has been installed again.
+    """
+    hou.hda.uninstallFile(path)
+    try:
+        _remove_path(path)
+    except OSError:
+        hou.hda.installFile(
+            path,
+            oplibraries_file="Scanned Asset Library Directories",
+            force_use_assets=True,
+        )
+        raise
+
+
+def uninstall_definition(definition):
+    """Uninstall the given definition from the current Houdini session.
+
+    The .hda file is moved to a backup directory alongside it. Nothing is uninstalled
+    unless the backup was successful.
 
     Args:
         definition(hou.HDADefinition): The HDA definition to uninstall.
-        backup_dir(:obj:`str`,optional): The backup directoruy to keep a backup in
-            before uninstalling.
+
+    Raises:
+        OSError: The file couldn't be backed up or deleted.
     """
     # NOTE: Maybe error check here whether the node is a Node Manager node or not?
-
-    # Uninstall the definition
     path = definition.libraryFilePath()
-    hou.hda.uninstallFile(path)
-
-    # If no backup directory is provided then just use a sub-directory of the current directory.
-    if not backup_dir:
-        logger.debug("No backup directory from config: {backup_dir}".format(backup_dir=backup_dir))
-        backup_dir = os.path.join(os.path.dirname(path), "backup")
-
-    # Move the .hda file to backup
-    if not os.path.exists(backup_dir):
-        os.makedirs(backup_dir)
-    shutil.move(path, backup_dir)
-    logger.debug(
-        "{path} backed-up to {backup}.".format(
-            path=os.path.basename(path), backup=backup_dir
-        )
-    )
+    backup_file(path)
+    remove_definition_file(path)
 
 
 def cleanup_embedded_definitions(nodetype):

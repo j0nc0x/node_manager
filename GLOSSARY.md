@@ -14,6 +14,15 @@ The optional first part of a node type name, which keeps nodes from different so
 **Unversioned node**:
 A node type whose name has no node version, such as `ns::box`. It ranks below every versioned node of the same name.
 
+## Editing
+
+**Working copy**:
+The definition file an artist is changing, before it is released.
+_Avoid_: Editable node, edit definition
+
+**Backup**:
+A dated copy of a working copy that was discarded or published, or of a release that was replaced. Backups are never overwritten.
+
 ## Versions
 
 **Node version**:

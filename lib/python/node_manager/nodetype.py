@@ -109,9 +109,7 @@ class NodeType(object):
                 self.remove_version_at_index(version, index)
 
                 # Uninstall the .hda file
-                definitionutils.uninstall_definition(
-                    definition, backup_dir=self.manager.context.get("backup_dir")
-                )
+                definitionutils.uninstall_definition(definition)
                 logger.debug(
                     "Removed Version {version} from {nodetype}".format(
                         version=version, nodetype=self.name

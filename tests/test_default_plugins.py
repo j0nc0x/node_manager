@@ -147,7 +147,8 @@ def test_release(manager, make_definition, make_node, repo_dir, tmp_path):
     assert pluginutils.get_release_plugin(None).release(node) is True
     definition.updateFromNode.assert_called_once_with(node)
     assert (repo_dir / "Sop_test.node.1.2.0.hda").exists()
-    assert not edit_path.exists()
+    # The edited file is dealt with once the release has finished
+    assert edit_path.exists()
     versions = manager.get_release_repo().node_types["test::Sop/node"].versions
     assert "1.2.0" in versions
 
@@ -160,6 +161,10 @@ def test_release_backs_up_the_existing_file(
     node = make_node(make_definition("test::node::1.2.0", tmp_path / "editing.hda"))
 
     pluginutils.get_release_plugin(None).release(node, release_comment="Comment")
-    backup_path = repo_dir / ".node_manager_backup" / "editing.hda"
-    assert backup_path.read_text() == "Previous release"
+    # Releasing again must not replace the first backup
+    pluginutils.get_release_plugin(None).release(node)
+    backup_dir = repo_dir / ".node_manager_backup"
+    backups = list(backup_dir.glob("Sop_test.node.1.2.0.*.hda"))
+    assert len(backups) == len(list(backup_dir.iterdir())) == 2
+    assert "Previous release" in [backup.read_text() for backup in backups]
     assert released_path.read_text() != "Previous release"

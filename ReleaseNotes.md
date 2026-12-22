@@ -8,10 +8,17 @@
 - `namespace::name` is read as a node without a version, rather than one called `namespace`.
 - Major version `1` is no longer confused with `10` when choosing the release version.
 - The default release comment uses the node name rather than a file path.
+### Bugfixes
+#### Error when backing up definition on publish / discard (https://github.com/j0nc0x/node_manager/issues/33)
+- Backups include the date and time in their name, and never replace an earlier backup.
+- Nothing is discarded unless it could be backed up first.
+- A problem backing up the edited file after a successful publish is shown as a warning.
+- `DefaultRelease` no longer backs up the edited file twice, and names the backup of a replaced release after that release.
 ### Upgrading
 - `ophide` entries must be full names, with or without a version. Entries that relied on matching part of a name need updating.
 - Definitions with names that don't follow Houdini's rules (ie. `a::b::name::1.0` or `namespace::name::2a`) are skipped with a warning.
 - Nodes without a namespace or version are now released as `Sop_name.hda` instead of `Sop_name.None.hda`. Delete any existing `.None.hda` files, otherwise both will be loaded.
+- `definitionutils.uninstall_definition` no longer takes a `backup_dir`. Custom release plugins don't need to call it for the edited file, as this happens once the release has finished.
 - Custom plugins need to replace the following with `node_manager.nodetypename.NodeTypeName`:
   - `utils.nodetypeutils`: `NodeTypeName.from_definition(definition)` or `NodeTypeName.parse(name, category)`.
   - `utils.node_type_index`: `NodeTypeName.index`.
