@@ -7,14 +7,13 @@ pyblish_api = pytest.importorskip("pyblish.api")
 
 import node_manager
 from node_manager.plugins import pyblishvalidate
-from node_manager.pyblish.autofix import AutoFixAction
 from node_manager.pyblish.plugins.collectdefinition import CollectDefinition
 from node_manager.pyblish.plugins.runpublish import RunPublish
 from node_manager.pyblish.plugins.validatechildren import ValidateChildren
 from node_manager.pyblish.plugins.validateishda import ValidateIsHDA
 from node_manager.pyblish.plugins.validateislatestversion import ValidateIsLatestVersion
 from node_manager.pyblish.plugins.validatenamespace import ValidateNamespace
-from node_manager.pyblish.plugins.validatesaved import ValidateSaved
+from node_manager.pyblish.plugins.validatesaved import SaveAction, ValidateSaved
 from node_manager.pyblish.plugins.validatetabmenu import ValidateTabMenu
 
 
@@ -121,7 +120,11 @@ def test_validate_saved(instance, node):
         ValidateSaved().process(instance)
 
 
-def test_auto_fix_only_runs_on_failed_instances(instance, node):
+def test_save_action_only_runs_on_failed_instances(instance, node, tmp_path):
+    path = tmp_path / "editing.hda"
+    path.touch()
+    definition = node.type().definition()
+    definition.libraryFilePath.return_value = str(path)
     context = pyblish_api.Context()
     other_node = MagicMock()
     passed = context.create_instance("passed")
@@ -130,7 +133,10 @@ def test_auto_fix_only_runs_on_failed_instances(instance, node):
         {"plugin": ValidateSaved, "success": False, "instance": instance},
         {"plugin": ValidateSaved, "success": True, "instance": passed},
     ]
-    AutoFixAction().process(context, ValidateSaved)
+    assert ValidateSaved.actions == [SaveAction]
+    SaveAction().process(context, ValidateSaved)
+    # The changes are saved, rather than being thrown away
+    definition.updateFromNode.assert_called_once_with(node)
     node.matchCurrentDefinition.assert_called_once_with()
     other_node.matchCurrentDefinition.assert_not_called()
 

@@ -5,6 +5,13 @@
 import pyblish.api
 
 from node_manager.pyblish.autofix import AutoFixAction
+from node_manager.utils import definitionutils
+
+
+class SaveAction(AutoFixAction):
+    """Save and lock every node that failed."""
+
+    label = "Save and lock"
 
 
 class ValidateSaved(pyblish.api.InstancePlugin):
@@ -13,7 +20,7 @@ class ValidateSaved(pyblish.api.InstancePlugin):
     order = pyblish.api.ValidatorOrder
     label = "Houdini HDA - Saved"
     families = ["node_manager"]
-    actions = [AutoFixAction]
+    actions = [SaveAction]
 
     def process(self, instance):
         """Pyblish process method.
@@ -30,21 +37,19 @@ class ValidateSaved(pyblish.api.InstancePlugin):
         self.log.info("Validating {node} is saved.".format(node=node))
         if node.isEditable():
             raise RuntimeError(
-                "Node is currently unlocked. Make sure it is saved and matches "
-                "current definition before publishing."
+                "Node is currently unlocked and may have unsaved changes. Save and lock "
+                "it before publishing."
             )
         if not node.matchesCurrentDefinition():
             raise RuntimeError("Node has unsaved changes.")
 
     @staticmethod
     def auto_fix(instance, action):
-        """Run the auto-fix method.
-
-        This attempts to match the node instance to its definition.
+        """Save the node to its definition and lock it.
 
         Args:
             instance(hou.Node): The Houdini node instances we are validating.
             action: The pyblish action taking place.
         """
         node = instance.data["publish_node"]
-        node.matchCurrentDefinition()
+        definitionutils.save_definition(node)

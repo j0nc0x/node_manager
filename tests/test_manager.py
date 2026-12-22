@@ -276,9 +276,11 @@ def test_publish_definition_keeps_the_edit_when_the_release_fails(
     plugin.release.return_value = False
     with patch(
         "node_manager.utils.pluginutils.get_release_plugin", return_value=plugin
-    ):
+    ), patch("node_manager.utils.display_message") as message:
         loaded.publish_definition(node)
     assert path.exists()
+    text = message.call_args[0][0]
+    assert "Nothing was released" in text and str(path) in text
 
 
 @pytest.mark.parametrize(
