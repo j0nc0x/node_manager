@@ -62,7 +62,6 @@ class NodeManagerPlugin(object):
         definition = self.get_release_definition(current_node)
 
         node_type_name = NodeTypeName.from_definition(definition)
-        node_file_path = definition.libraryFilePath()
         if not release_comment:
             release_comment = "Updated {name}".format(name=node_type_name)
 
@@ -85,19 +84,11 @@ class NodeManagerPlugin(object):
                     path=release_path
                 )
             )
-            backup_directory = self.repo.get_repo_backup_dir()
-            if not backup_directory:
-                raise RuntimeError(
-                    "No backup directory found for {repo}".format(
-                        repo=self.repo.context.get("repo_name")
-                    )
-                )
-
-            backup_path = os.path.join(
-                backup_directory, os.path.basename(node_file_path)
+            backup_path = definitionutils.backup_file(
+                release_path, self.repo.get_repo_backup_dir()
             )
             # This might cause issues if the file is already loaded by Houdini
-            os.rename(release_path, backup_path)
+            os.remove(release_path)
             logger.warning("Previous file backed up to {path}".format(path=backup_path))
 
         definition.copyToHDAFile(release_path)
@@ -105,8 +96,5 @@ class NodeManagerPlugin(object):
 
         # Add newly released .hda
         self.repo.process_node_definition_file(release_path)
-
-        # Uninstall the old definition
-        definitionutils.uninstall_definition(definition)
 
         return True

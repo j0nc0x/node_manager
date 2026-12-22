@@ -87,13 +87,12 @@ def test_remove_definition(repo, houdini, make_definition, tmp_path):
     repo.process_definition(second)
     node_type = repo.node_types["test::Sop/node"]
     repo.manager.nodetype_from_definition.return_value = node_type
-    repo.manager.context["backup_dir"] = str(tmp_path / "backup")
 
     repo.remove_definition(first)
     assert [version.path for version in node_type.versions["1.0.0"]] == [
         str(tmp_path / "two.hda")
     ]
-    assert (tmp_path / "backup" / "one.hda").exists()
+    assert len(list((tmp_path / "backup").glob("one.*.hda"))) == 1
 
 
 def test_remove_definition_removes_empty_node_types(repo, make_definition, tmp_path):

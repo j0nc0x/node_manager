@@ -73,9 +73,6 @@ class NodeManager(object):
         self.context["manager_temp_dir"] = mkdtemp(prefix="node-manager-")
         self.context["manager_base_dir"] = self.get_base_dir()
         self.context["manager_edit_dir"] = self.get_edit_dir()
-        self.context["manager_backup_dir"] = os.path.join(
-            self.context.get("manager_edit_dir"), "backup"
-        )
         self.context["manager_module_root"] = os.path.dirname(os.path.abspath(__file__))
         self.releases = list()
         self.node_repos = self.initialise_repos()
@@ -393,14 +390,25 @@ class NodeManager(object):
             RuntimeError: Cant discard from read-only HDA repo.
         """
         if not self.is_node_manager_node(current_node):
-            # First match the current definition to discard any unsaved changes.
-            current_node.matchCurrentDefinition()
-
-            # Uninstall the definition
             definition = nodeutils.definition_from_node(current_node.path())
-            definitionutils.uninstall_definition(
-                definition, backup_dir=self.context.get("backup_dir")
-            )
+            definition_path = definition.libraryFilePath()
+            try:
+                # Nothing should be discarded unless there is a backup
+                definitionutils.backup_file(definition_path)
+
+                # Match the current definition to discard any unsaved changes.
+                current_node.matchCurrentDefinition()
+
+                # Uninstall the definition
+                definitionutils.remove_definition_file(definition_path)
+            except OSError as error:
+                utils.display_message(
+                    "{path} couldn't be moved to a backup, so it hasn't been discarded.\n"
+                    "{error}".format(path=definition_path, error=error),
+                    severity=hou.severityType.Error,
+                    title="Node Manager: Discard Definition",
+                )
+                return
 
             # Force node callback to run
             callbackutils.node_changed(current_node)
@@ -470,8 +478,13 @@ class NodeManager(object):
         """
         path = current_node.path()
 
-        if not self.can_release(nodeutils.definition_from_node(path)):
+        definition = nodeutils.definition_from_node(path)
+        if not self.can_release(definition):
             return
+
+        # The node switches to the released definition during the release, so keep track of
+        # the file that was being edited.
+        edited_path = definition.libraryFilePath()
 
         result = hou.ui.readInput(
             "Please enter a release comment for this node publish:",
@@ -493,24 +506,53 @@ class NodeManager(object):
         success = release_plugin.release(current_node, release_comment=release_comment)
 
         if success:
-            # Get the old definition.
-            definition = nodeutils.definition_from_node(current_node.path())
-
             # Force the newly released definition to be loaded
             self.load_all(force=True)
-            callbackutils.node_changed(nodeutils.node_at_path(path))
 
             # Remove the editable definition
-            definitionutils.uninstall_definition(
-                definition, backup_dir=self.context.get("backup_dir")
-            )
+            error = self._remove_edited_file(edited_path)
+            callbackutils.node_changed(nodeutils.node_at_path(path))
 
             # Success
-            utils.display_message(
-                "HDA release successful!", title="Node Manager: Publish HDA"
-            )
+            if error:
+                utils.display_message(
+                    "HDA release successful, but the edited file couldn't be moved "
+                    "to a backup and is still at {path}.\n{error}".format(
+                        path=edited_path, error=error
+                    ),
+                    severity=hou.severityType.Warning,
+                    title="Node Manager: Publish HDA",
+                )
+            else:
+                utils.display_message(
+                    "HDA release successful!", title="Node Manager: Publish HDA"
+                )
         else:
             logger.warning("HDA release failed.")
+
+    def _remove_edited_file(self, path):
+        """
+        Back up and remove a file that has now been released.
+
+        The file is always uninstalled, so that the released definition is used.
+
+        Args:
+            path(str): The path to the file that was edited.
+
+        Returns:
+            (OSError): The reason the file couldn't be removed, otherwise None.
+        """
+        if not os.path.exists(path):
+            logger.debug("Already removed by the release: {path}".format(path=path))
+            return None
+
+        try:
+            definitionutils.backup_file(path)
+            definitionutils.remove_definition_file(path)
+        except OSError as error:
+            hou.hda.uninstallFile(path)
+            return error
+        return None
 
 
 def null_decorator(function):
