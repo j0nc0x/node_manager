@@ -35,11 +35,17 @@ def test_node_type_version():
     assert nodetypeutils.node_type_version("node") is None
     assert nodetypeutils.node_type_version("test::node::1.0.0", new_version="2.0.0") == "2.0.0"
 
-def test_node_type_name_from_components():
-    hda_path = os.path.join(os.path.dirname(__file__), "hda", "test_test_sop_node_1_0_0.hda")
-    definitions = hou.hda.definitionsInFile(hda_path)
-    definition = definitions[0]
+def test_node_type_name_from_components(tmp_path, make_definition):
+    check_name_from_components(
+        make_definition("test::test_sop_node::1.0.0", tmp_path / "node.hda")
+    )
 
+@pytest.mark.houdini
+def test_node_type_name_from_components_houdini():
+    hda_path = os.path.join(os.path.dirname(__file__), "hda", "test_test_sop_node_1_0_0.hda")
+    check_name_from_components(hou.hda.definitionsInFile(hda_path)[0])
+
+def check_name_from_components(definition):
     current_name = definition.nodeTypeName()
 
     # No changes

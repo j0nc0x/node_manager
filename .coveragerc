@@ -1,0 +1,4 @@
+[run]
+# Plugins are imported by path rather than as part of the node_manager package, so
+# --source=node_manager would miss them.
+include = */lib/python/node_manager/*

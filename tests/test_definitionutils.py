@@ -74,3 +74,12 @@ def test_create_definition_copy():
                 result = definitionutils.create_definition_copy(mock_definition, "/tmp")
                 assert result is None
                 mock_definition.copyToHDAFile.assert_called_once_with("/tmp/edit.hda", new_name=None)
+
+@pytest.mark.xfail(
+    strict=True, reason="An existing backup isn't handled, see issue #33", raises=shutil.Error
+)
+def test_uninstall_definition_with_an_existing_backup(houdini, make_definition, tmp_path):
+    path = tmp_path / "my.hda"
+    for _ in range(2):
+        definitionutils.uninstall_definition(make_definition("test::node::1.0.0", path))
+        assert not path.exists()

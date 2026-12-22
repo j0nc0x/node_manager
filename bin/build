@@ -9,6 +9,7 @@ from distutils.dir_util import copy_tree
 ignore_list = [
     "build",
     ".git",
+    ".github",
     ".gitignore",
     "package.py",
 ]

@@ -20,7 +20,7 @@ build_command = "{root}/bin/build {install}"
 
 tests = {
     "unit": {
-        "command": "export HOUDINI_PATH='&' && hython -m coverage run --source=node_manager -m pytest -vv tests && hython -m coverage report",
+        "command": "export HOUDINI_PATH='&' && hython -m coverage run -m pytest -vv tests && hython -m coverage report",
         "requires": [
             "pytest",
             "coverage",
